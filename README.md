@@ -1,1 +1,27 @@
 # tholos-issue-84-readme-updates
+
+Working notes and a patch for [mertkayacs/tholos issue 84](https://github.com/mertkayacs/tholos/issues/84): a stale test count and citation version in the Tholos README.
+
+This is not a fork of Tholos and holds none of its source beyond the lines in the patch. Tholos is by Mert Kaya, under Apache-2.0.
+
+## Contents
+
+- [`patches/`](patches/): the two-line README fix
+- [`notes/investigation.md`](notes/investigation.md): root cause, architecture and test results
+- [`notes/pull-request.md`](notes/pull-request.md): draft question for the maintainer and draft pull request
+- [`notes/next-contributions.md`](notes/next-contributions.md): shortlist of other issues and hackathons
+
+## Status on 2026-12-26
+
+- No pull request is open and the issue is not claimed.
+- [PR 94](https://github.com/mertkayacs/tholos/pull/94) proposed the same fix first and was closed by a bot. Ask the maintainer about it before going further.
+- The patch targets Tholos 0.4.0. Recheck the version before using it.
+
+## Apply the patch
+
+In a checkout of your Tholos fork:
+
+```sh
+git switch -c docs/fix-readme-test-count-citation-version
+git am /path/to/0001-fix-readme-test-count-and-citation-version.patch
+```
