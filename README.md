@@ -10,6 +10,7 @@ This is not a fork of Tholos and holds none of its source beyond the lines in th
 - [`notes/investigation.md`](notes/investigation.md): root cause, architecture and test results
 - [`notes/pull-request.md`](notes/pull-request.md): draft question for the maintainer and draft pull request
 - [`notes/next-contributions.md`](notes/next-contributions.md): shortlist of other issues and hackathons
+- [`notes/local-deep-research-11803.md`](notes/local-deep-research-11803.md): a separate fix for local-deep-research, with its own patch
 
 ## Status on 2026-12-26
 

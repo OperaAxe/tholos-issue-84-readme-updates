@@ -1,0 +1,330 @@
+From a38b267c27d05f3cb469526ec28e7171ed39d6a7 Mon Sep 17 00:00:00 2001
+From: OperaAxe <215819569+OperaAxe@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 19:57:22 +0000
+Subject: [PATCH] Exit nonzero when PubMed quality tools leave cases unscored
+
+search_features.py and publication_filters.py exited 0 when a native
+control was invalid, and search_features.py also when validation failed.
+Return 1 in both cases and name the affected cases on stderr, so the
+report on stdout stays valid JSON.
+
+Fixes #11803
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01XgoiQbisYRiNAovrNd8rAY
+---
+ .../search_quality/test_pubmed_offline.py     | 105 ++++++++++++++++++
+ .../test_pubmed_publication_filters.py        |  51 +++++++++
+ .../search_quality/pubmed/README.md           |  10 +-
+ .../pubmed/publication_filters.py             |  12 +-
+ .../search_quality/pubmed/search_features.py  |  21 +++-
+ 5 files changed, 194 insertions(+), 5 deletions(-)
+
+diff --git a/tests/benchmarks/search_quality/test_pubmed_offline.py b/tests/benchmarks/search_quality/test_pubmed_offline.py
+index 00b6065..09d378e 100644
+--- a/tests/benchmarks/search_quality/test_pubmed_offline.py
++++ b/tests/benchmarks/search_quality/test_pubmed_offline.py
+@@ -1,5 +1,8 @@
+ """Check PubMed control validation and real-engine request wiring offline."""
+ 
++import json
++import runpy
++import sys
+ from types import SimpleNamespace
+ 
+ import pytest
+@@ -380,6 +383,108 @@ def test_recovered_inference_errors_fail_the_feature_run(monkeypatch):
+     assert written[-1]["cases"][0]["ldr"]["execution_error"] == "ReadTimeout"
+ 
+ 
++@pytest.mark.parametrize(
++    "returned,notices,status,message",
++    [
++        (True, [], 0, ""),
++        (
++            True,
++            ["errorlist.phrasesnotfound"],
++            1,
++            "title_proximity_and_year: invalid control native_query\n",
++        ),
++        (
++            False,
++            [],
++            1,
++            "title_proximity_and_year: native_control_missing_known_article\n",
++        ),
++    ],
++)
++def test_feature_cli_fails_for_unscored_and_failed_cases(
++    monkeypatch, capsys, returned, notices, status, message
++):
++    from tests.performance.search_quality.pubmed.corpus import (
++        TITLE_FIELD_CASES,
++    )
++
++    case = next(
++        c for c in TITLE_FIELD_CASES if c.name == "title_proximity_and_year"
++    )
++    ids = [case.anchor] if returned else []
++    trace = {
++        "candidate_ids": ids,
++        "returned_ids": ids,
++        "optimized_query": None,
++        "search_strategies": ["rare_topic"],
++        "error_type": None,
++        "llm_calls": [],
++    }
++    search_features = _stub_feature_requests(monkeypatch, trace, notices)
++    monkeypatch.setattr(search_features, "report_metadata", lambda engine: {})
++    monkeypatch.setattr(
++        "sys.argv",
++        ["search_features", "--live", "--without-llm", "--case", case.name],
++    )
++
++    assert search_features.main() == status
++
++    captured = capsys.readouterr()
++    # The report on stdout stays valid JSON for scripts that parse it.
++    assert json.loads(captured.out)["cases"][0]["case"] == case.name
++    assert captured.err == message
++
++
++def test_feature_module_exits_with_the_cli_status(monkeypatch, capsys):
++    from tests.performance.search_quality._shared import reporting
++    from tests.performance.search_quality.pubmed import common, search_paths
++
++    module = "tests.performance.search_quality.pubmed.search_features"
++    response = SimpleNamespace(
++        raise_for_status=lambda: None,
++        json=lambda: {
++            "esearchresult": {
++                "count": "0",
++                "idlist": [],
++                "errorlist": {"phrasesnotfound": ["synthetic"]},
++            }
++        },
++    )
++    trace = {
++        "candidate_ids": [],
++        "returned_ids": [],
++        "optimized_query": None,
++        "search_strategies": [],
++        "error_type": None,
++        "llm_calls": [],
++    }
++    monkeypatch.setattr(
++        "local_deep_research.security.safe_requests.safe_get",
++        lambda *a, **k: response,
++    )
++    monkeypatch.setattr(
++        common, "_NCBI_REQUEST_BUDGET", SimpleNamespace(wait=lambda: None)
++    )
++    monkeypatch.setattr(search_paths, "search", lambda *a, **k: trace)
++    monkeypatch.setattr(reporting, "report_metadata", lambda engine: {})
++    monkeypatch.setattr(
++        "sys.argv",
++        [module, "--live", "--without-llm", "--case", "title_proximity"],
++    )
++    # Run the file as `python -m` does, without a preloaded copy.
++    monkeypatch.delitem(sys.modules, module, raising=False)
++
++    with pytest.raises(SystemExit) as error:
++        runpy.run_module(module, run_name="__main__")
++
++    assert error.value.code == 1
++    # A crash also exits 1, but does not name the case.
++    assert capsys.readouterr().err == (
++        "title_proximity: invalid control native_best_match, "
++        "invalid control native_default_sort\n"
++    )
++
++
+ @pytest.mark.parametrize(
+     "notices,invalid",
+     [
+diff --git a/tests/benchmarks/search_quality/test_pubmed_publication_filters.py b/tests/benchmarks/search_quality/test_pubmed_publication_filters.py
+index 050a723..32baa2f 100644
+--- a/tests/benchmarks/search_quality/test_pubmed_publication_filters.py
++++ b/tests/benchmarks/search_quality/test_pubmed_publication_filters.py
+@@ -1,6 +1,7 @@
+ """Check result grading and the opt-in boundary without external calls."""
+ 
+ from copy import deepcopy
++import json
+ from unittest.mock import Mock
+ 
+ import pytest
+@@ -212,3 +213,53 @@ def test_cli_requires_live_before_creating_model(monkeypatch):
+         filters.main()
+     assert error.value.code == 2
+     model.assert_not_called()
++
++
++@pytest.mark.parametrize(
++    "notices,status,message",
++    [
++        ([], 0, ""),
++        (
++            ["errorlist.unknown"],
++            1,
++            "gait_single_year: invalid control native_query\n",
++        ),
++    ],
++)
++def test_cli_fails_when_a_case_is_unscored(
++    monkeypatch, capsys, notices, status, message
++):
++    monkeypatch.setattr(filters, "configured_llm", lambda: None)
++    monkeypatch.setattr(filters, "report_metadata", lambda engine: {})
++    monkeypatch.setattr(
++        filters,
++        "direct_search",
++        lambda *args, **kwargs: {
++            "total_count": 1,
++            "has_warning": bool(notices),
++            "notices": notices,
++        },
++    )
++    monkeypatch.setattr(
++        filters,
++        "search",
++        lambda *args, **kwargs: {
++            "candidate_ids": ["1"],
++            "returned_ids": ["1"],
++            "error_type": None,
++            "llm_calls": [],
++        },
++    )
++    monkeypatch.setattr(filters, "matching_ids", lambda *args: ({"1"}, []))
++    monkeypatch.setattr(
++        "sys.argv",
++        ["publication_filters", "--live", "--case", "gait_single_year"],
++    )
++
++    assert filters.main() == status
++
++    captured = capsys.readouterr()
++    # The report on stdout stays valid JSON for scripts that parse it.
++    [row] = json.loads(captured.out)["cases"]
++    assert (row["stages"] is None) == bool(status)
++    assert captured.err == message
+diff --git a/tests/performance/search_quality/pubmed/README.md b/tests/performance/search_quality/pubmed/README.md
+index bff9707..ecfc05b 100644
+--- a/tests/performance/search_quality/pubmed/README.md
++++ b/tests/performance/search_quality/pubmed/README.md
+@@ -125,7 +125,9 @@ delivered PubMed ID, native intersections measure each requested date or article
+ type and whether all requested constraints are satisfied together. A date in the
+ subject of a question does not count as a requested publication date. These
+ checks measure indexed publication constraints. Assessing topical relevance
+-requires separate judgments. Use `--case` to run a named subset.
++requires separate judgments. Use `--case` to run a named subset. The command
++exits nonzero for an execution error or an invalid native control, and names
++each case with an invalid control on stderr.
+ 
+ Use the exploratory comparison to replay seven prepared literature searches
+ with the optimizer enabled and disabled. Both arms retain relevance filtering.
+@@ -150,6 +152,10 @@ pdm run python -m tests.performance.search_quality.pubmed.search_features \
+     --live --output /tmp/pubmed-search-features.json
+ ```
+ 
++The command exits nonzero if a case has an execution error, a validation
++failure or an invalid native control. It names the affected cases on stderr and
++still writes the full report.
++
+ Add `--without-llm` to run the native controls and LDR with query optimization
+ and journal-reputation filtering disabled. Search settings start from the
+ bundled defaults, including the keyless PubMed API configuration.
+@@ -296,6 +302,8 @@ Compare the native notice keys, total match count, delivered citation rank and
+ `phrase_index_feedback`. `missing` means the independent native response
+ reported a phrase-index miss and the tool gave no corresponding guidance. The
+ feedback check leaves rewritten, incomplete and preview-only runs unscored.
++A phrase-index miss also makes the native control invalid, so this cohort exits
++nonzero whenever PubMed reports one. Read the feedback from the report.
+ 
+ ## API retrieval and extraction
+ 
+diff --git a/tests/performance/search_quality/pubmed/publication_filters.py b/tests/performance/search_quality/pubmed/publication_filters.py
+index 3a712f6..21d824b 100644
+--- a/tests/performance/search_quality/pubmed/publication_filters.py
++++ b/tests/performance/search_quality/pubmed/publication_filters.py
+@@ -7,7 +7,12 @@ import time
+ from .._shared.llm import configured_llm
+ from .._shared.reporting import report_metadata, write_report
+ from .corpus import PUBLICATION_FILTER_CASES
+-from .search_features import direct_search, matching_ids, valid_control
++from .search_features import (
++    direct_search,
++    matching_ids,
++    report_inconclusive_cases,
++    valid_control,
++)
+ from .search_paths import execution_error, search
+ 
+ 
+@@ -121,7 +126,10 @@ def main():
+         ),
+     )
+     print(write_report({**metadata, **report}, args.output))
+-    return int(any(case["execution_error"] for case in report["cases"]))
++    inconclusive = report_inconclusive_cases(report["cases"])
++    return int(
++        inconclusive or any(case["execution_error"] for case in report["cases"])
++    )
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/performance/search_quality/pubmed/search_features.py b/tests/performance/search_quality/pubmed/search_features.py
+index 450eaf8..5e49550 100644
+--- a/tests/performance/search_quality/pubmed/search_features.py
++++ b/tests/performance/search_quality/pubmed/search_features.py
+@@ -9,6 +9,7 @@ from __future__ import annotations
+ 
+ import argparse
+ from pathlib import Path
++import sys
+ import time
+ 
+ from local_deep_research.security.safe_requests import safe_get
+@@ -370,7 +371,21 @@ def evaluate_features(
+     return report
+ 
+ 
+-def main() -> None:
++def report_inconclusive_cases(cases) -> bool:
++    """Name failed and unscored cases on stderr, keeping stdout valid JSON."""
++    found = False
++    for case in cases:
++        reasons = [
++            *case.get("validation_failures", ()),
++            *(f"invalid control {name}" for name in case["invalid_controls"]),
++        ]
++        if reasons:
++            found = True
++            print(f"{case['case']}: {', '.join(reasons)}", file=sys.stderr)
++    return found
++
++
++def main() -> int:
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--live", action="store_true")
+     parser.add_argument(
+@@ -425,13 +440,15 @@ def main() -> None:
+         checkpoint=save,
+     )
+     print(write_report({**metadata, **result}, args.output))
++    inconclusive = report_inconclusive_cases(result["cases"])
+     if any(case["ldr"]["execution_error"] for case in result["cases"]):
+         raise RuntimeError("Search path execution did not complete")
++    return int(inconclusive)
+ 
+ 
+ if __name__ == "__main__":
+     try:
+-        main()
++        raise SystemExit(main())
+     except KeyboardInterrupt:
+         print(
+             "Search evaluation interrupted; completed checkpoints are retained."
+-- 
+2.43.0
+
