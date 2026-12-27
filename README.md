@@ -12,11 +12,14 @@ This is not a fork of Tholos and holds none of its source beyond the lines in th
 - [`notes/next-contributions.md`](notes/next-contributions.md): shortlist of other issues and hackathons
 - [`notes/local-deep-research-11803.md`](notes/local-deep-research-11803.md): a separate fix for local-deep-research, with its own patch
 
-## Status on 2026-12-26
+## Status on 2026-12-27
 
-- No pull request is open and the issue is not claimed.
-- [PR 94](https://github.com/mertkayacs/tholos/pull/94) proposed the same fix first and was closed by a bot. Ask the maintainer about it before going further.
-- The patch targets Tholos 0.4.0. Recheck the version before using it.
+Neither patch here is needed any more. They are kept as a record of the work.
+
+- Tholos issue 84 is closed. [PR 122](https://github.com/mertkayacs/tholos/pull/122) by another contributor made the same change.
+- local-deep-research issue 11803 has an open fix by another contributor, [PR 11878](https://github.com/LearningCircuit/local-deep-research/pull/11878).
+
+See [`notes/next-contributions.md`](notes/next-contributions.md) for what to work on next.
 
 ## Apply the patch
 

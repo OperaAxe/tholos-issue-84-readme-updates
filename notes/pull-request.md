@@ -1,6 +1,6 @@
 # Drafts
 
-Nothing here has been posted.
+**Do not post these.** Issue 84 was closed on 2026-12-27 by [PR 122](https://github.com/mertkayacs/tholos/pull/122). Nothing here was posted.
 
 ## Question for issue 84
 

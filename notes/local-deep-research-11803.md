@@ -4,6 +4,8 @@
 
 Patch: [`0001-pubmed-tools-exit-nonzero-when-unscored.patch`](../patches/local-deep-research/0001-pubmed-tools-exit-nonzero-when-unscored.patch), prepared on 2026-12-26 against `main` at `f671cb3`.
 
+**Do not submit this.** Another contributor opened [PR 11878](https://github.com/LearningCircuit/local-deep-research/pull/11878) with the same approach on 2026-12-26. Use this patch only if that pull request is closed without merging.
+
 ## Before opening the pull request
 
 1. Check that nobody has claimed the issue, then comment "I'm working on this" on it.
